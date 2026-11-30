@@ -94,6 +94,7 @@ type ReserveOutcome =
   | { kind: 'ok' }
   | { kind: 'conflict' }
   | { kind: 'create-vault-conflict' }
+  | { kind: 'add-agent-conflict' }
   | { kind: 'reserve-fail'; reason: string }
   | {
       kind: 'bad';
@@ -120,6 +121,13 @@ function createVaultInFlightBody(): { error: string; code: 'CREATE_VAULT_IN_FLIG
   return {
     error: 'CreateVault already in progress for this owner',
     code: 'CREATE_VAULT_IN_FLIGHT',
+  };
+}
+
+function addAgentInFlightBody(): { error: string; code: 'ADD_AGENT_IN_FLIGHT' } {
+  return {
+    error: 'AddAgent already in progress for this owner',
+    code: 'ADD_AGENT_IN_FLIGHT',
   };
 }
 
@@ -212,6 +220,10 @@ async function reserveAdminRequest(args: {
         if (createVaultCheck) {
           return createVaultCheck;
         }
+      }
+
+      if (parsedMsg.action.type === 'AddAgent' && db.hasAddAgentInFlight(owner)) {
+        return { kind: 'add-agent-conflict' };
       }
 
       if (parsedMsg.action.type !== 'CreateVault') {
@@ -433,6 +445,11 @@ export function createAdminRouter(nearClient: NearClient, db: RelayDatabase, con
         return c.json(createVaultInFlightBody(), 409);
       }
 
+      if (parsedMsg.action.type === 'AddAgent' && db.hasAddAgentInFlight(owner)) {
+        log.warn({ owner }, 'AddAgent already in flight');
+        return c.json(addAgentInFlightBody(), 409);
+      }
+
       // Vault and nonce are independent. One round trip, then the balance
       // check stays inside the reserve lock.
       const viewsStarted = Date.now();
@@ -464,10 +481,22 @@ export function createAdminRouter(nearClient: NearClient, db: RelayDatabase, con
       }
 
       if (parsedMsg.action.type === 'CreateVault') {
+        let ownerIndex: number;
+        try {
+          ownerIndex = parseOwnerVaultCount(await nearClient.getOwnerVaultCount(owner));
+        } catch (error: unknown) {
+          log.error({ error }, 'CreateVault owner_vault_count check failed');
+          return c.json(
+            {
+              error: 'Could not verify owner vault count',
+              code: 'VAULT_COUNT_CHECK_FAILED',
+            },
+            503
+          );
+        }
         let derived: string;
         let path: string;
         try {
-          const ownerIndex = await nearClient.getOwnerVaultCount(owner);
           path = createVaultDerivationPath(owner, ownerIndex);
           derived = await nearClient.getDerivedPublicKey(path, config.guardContractId);
         } catch (error: unknown) {
@@ -512,6 +541,9 @@ export function createAdminRouter(nearClient: NearClient, db: RelayDatabase, con
       }
       if (reserved.kind === 'create-vault-conflict') {
         return c.json(createVaultInFlightBody(), 409);
+      }
+      if (reserved.kind === 'add-agent-conflict') {
+        return c.json(addAgentInFlightBody(), 409);
       }
       if (reserved.kind === 'bad') {
         return c.json({ error: reserved.error, ...reserved.extra }, reserved.status);

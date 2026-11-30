@@ -1,8 +1,10 @@
+mod cap;
 mod events;
 mod legacy;
 mod owner;
 mod parser;
 mod policy;
+mod prune;
 mod storage;
 mod types;
 
@@ -50,6 +52,9 @@ mod test_helpers;
 #[cfg(test)]
 mod tests_sdk_admin_fixtures;
 
+#[cfg(test)]
+mod tests_hardening;
+
 use near_sdk::json_types::U64;
 use near_sdk::store::{IterableMap, LookupMap};
 use near_sdk::{env, near, AccountId, Gas, NearToken, PanicOnDefault, Promise, PromiseError};
@@ -63,6 +68,9 @@ const MPC_SIGN_GAS: Gas = Gas::from_tgas(50);
 const ON_SIGNED_GAS: Gas = Gas::from_tgas(15);
 const GAS_BUFFER: Gas = Gas::from_tgas(10);
 
+/// Borsh layout of this struct is the on-chain state of `guard.djume.testnet`.
+/// Do not add fields. New values use their own storage keys (`cap`, `prune`)
+/// so a code-only upgrade still deserializes existing state, including vault 0.
 #[near(contract_state)]
 #[derive(PanicOnDefault)]
 pub struct Guard {
@@ -326,6 +334,34 @@ impl Guard {
         } else {
             env::panic_str("no pending policy");
         }
+    }
+
+    /// Admin, 1 yoctoNEAR. Does not delete vaults already stored. Missing
+    /// storage reads as [`cap::DEFAULT_MAX_VAULTS_PER_OWNER`] until this is called.
+    #[payable]
+    pub fn admin_set_max_vaults_per_owner(&mut self, max_vaults: u32) {
+        if env::predecessor_account_id() != self.admin {
+            env::panic_str("admin only");
+        }
+        if env::attached_deposit() != NearToken::from_yoctonear(1) {
+            env::panic_str("attach 1 yocto");
+        }
+        cap::set_max_vaults_per_owner(max_vaults);
+    }
+
+    pub fn get_max_vaults_per_owner(&self) -> u32 {
+        cap::max_vaults_per_owner()
+    }
+
+    /// Anyone. See [`prune`] for which records are eligible. At most 24 queued
+    /// records plus the provided ids (also at most 24).
+    pub fn cleanup(&mut self, req_ids: Vec<String>) -> u32 {
+        self.cleanup_requests(req_ids)
+    }
+
+    /// Anyone. Deletes at most 24 hourly buckets that have left the 24h window.
+    pub fn prune_buckets(&mut self, vault_id: u32) -> u32 {
+        self.prune_expired_buckets(vault_id)
     }
 
     #[payable]

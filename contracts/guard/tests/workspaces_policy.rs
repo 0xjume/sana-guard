@@ -65,6 +65,18 @@ impl Harness {
             .await?
             .into_result()?;
 
+        // This harness creates four vaults for one owner. The contract default
+        // is 3, so raise the cap before the scenarios. The cap itself is
+        // covered by workspaces_upgrade.
+        contract
+            .call("admin_set_max_vaults_per_owner")
+            .args_json(json!({ "max_vaults": 64 }))
+            .deposit(NearToken::from_yoctonear(1))
+            .max_gas()
+            .transact()
+            .await?
+            .into_result()?;
+
         let key = SigningKey::from_bytes(&[7u8; 32]);
         let owner_b58 = bs58::encode(key.verifying_key().as_bytes()).into_string();
         Ok(Self {

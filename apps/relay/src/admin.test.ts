@@ -921,6 +921,88 @@ describe('POST /v1/admin', () => {
     expect(near.submitted).toHaveLength(1);
   });
 
+  it('blocks a second AddAgent until the first broadcast settles', async () => {
+    const txHash = 'AdVf7Fxbh6YESDMnJKsBo2Q9oA2AqXDQYSYuYAsLsvh1';
+    near.result = { txHash, success: false, pending: true };
+    const action = {
+      type: 'AddAgent',
+      vault_id: 0,
+      name: 'agent1',
+      public_key: 'ed25519:11111111111111111111111111111111',
+      gas_funding: parseNearToYocto('0.2', 'near').toString(),
+    };
+    const headers = {
+      'content-type': 'application/json',
+      'x-invite-token': 'secret-invite',
+    };
+    const firstMsg = makeAdminMsg({ vault: '0', nonce: 6, action });
+    const first = await app.request('/v1/admin', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        msg: firstMsg,
+        signature: signMsg(firstMsg, keyPair.secretKey),
+        owner,
+      }),
+    });
+    expect(first.status).toBe(200);
+    expect(near.submitted).toHaveLength(1);
+
+    const secondAction = { ...action, name: 'agent2' };
+    const secondMsg = makeAdminMsg({ vault: '0', nonce: 7, action: secondAction });
+    const second = await app.request('/v1/admin', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        msg: secondMsg,
+        signature: signMsg(secondMsg, keyPair.secretKey),
+        owner,
+      }),
+    });
+    expect(second.status).toBe(409);
+    expect((await second.json()).code).toBe('ADD_AGENT_IN_FLIGHT');
+    expect(near.submitted).toHaveLength(1);
+  });
+
+  it('returns 503 and does not submit when owner_vault_count is NaN', async () => {
+    db.close();
+    await unlink('./test-admin.db').catch(() => {});
+    db = new RelayDatabase('sqlite:./test-admin.db');
+    near = new MockNear();
+    near.vault = { ...near.vault!, owner };
+    near.derivedPublicKey = `ed25519:${owner}`;
+    near.ownerVaultCount = Number.NaN;
+    app = new Hono();
+    app.route('/', createAdminRouter(near, db, testConfig({ maxVaultsPerOwner: 1 })));
+
+    const action = {
+      type: 'CreateVault',
+      owner,
+      vault_address: owner,
+      policy: {
+        per_tx_limit: [['SOL', '1']],
+        daily_cap: [['SOL', '1']],
+        programs: ['11111111111111111111111111111111'],
+        max_priority_fee_lamports: '0',
+        max_memo_len: 0,
+        expires_at_ns: '1',
+        loosen_delay_ns: '1',
+      },
+    };
+    const msg = makeAdminMsg({ vault: 'null', nonce: 6, action });
+    const res = await app.request('/v1/admin', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-invite-token': 'secret-invite',
+      },
+      body: JSON.stringify({ msg, signature: signMsg(msg, keyPair.secretKey) }),
+    });
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe('VAULT_COUNT_CHECK_FAILED');
+    expect(near.submitted).toHaveLength(0);
+  });
+
   it('settles the reservation and returns the vault id once execution is confirmed', async () => {
     const txHash = 'AdVf7Fxbh6YESDMnJKsBo2Q9oA2AqXDQYSYuYAsLsvh1';
     near.result = { txHash, success: false, pending: true };

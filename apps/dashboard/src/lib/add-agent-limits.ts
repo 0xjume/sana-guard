@@ -52,18 +52,24 @@ function parseDashboardFundingCap(raw: string | undefined): bigint {
   if (raw === undefined || raw.trim() === '') {
     return nearToYocto(DEFAULT_MAX_AGENT_GAS_FUNDING_NEAR);
   }
+  let yocto: bigint;
   try {
-    const yocto = nearToYocto(raw);
-    if (yocto >= MIN_AGENT_FUNDING && yocto <= MAX_AGENT_FUNDING) {
-      return yocto;
-    }
+    yocto = nearToYocto(raw);
   } catch {
-    // Invalid NEAR amounts fall back to the hosted-demo default.
+    console.error(
+      'MAX_AGENT_GAS_FUNDING_NEAR is not a NEAR amount; refusing to fall back to the default',
+      { value: raw }
+    );
+    throw new Error('MAX_AGENT_GAS_FUNDING_NEAR is invalid');
   }
-  console.warn('MAX_AGENT_GAS_FUNDING_NEAR is outside [0.15, 0.5] NEAR; falling back to 0.25', {
-    value: raw,
-  });
-  return nearToYocto(DEFAULT_MAX_AGENT_GAS_FUNDING_NEAR);
+  if (yocto < MIN_AGENT_FUNDING || yocto > MAX_AGENT_FUNDING) {
+    console.error(
+      'MAX_AGENT_GAS_FUNDING_NEAR is outside [0.15, 0.5] NEAR; refusing to fall back to the default',
+      { value: raw }
+    );
+    throw new Error('MAX_AGENT_GAS_FUNDING_NEAR is outside [0.15, 0.5] NEAR');
+  }
+  return yocto;
 }
 
 export function loadAddAgentLimits(

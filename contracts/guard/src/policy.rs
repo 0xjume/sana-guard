@@ -177,6 +177,11 @@ impl Guard {
             env::panic_str("SG_E066_INSUFFICIENT_GAS");
         }
 
+        // Persists only if the rest of this call succeeds. Panic paths revert
+        // the prune, which is fine: a rejected request writes no new record.
+        self.prune_expired_buckets(vault_id);
+        self.prune_queued_requests(crate::prune::REQUESTS_PER_SIGN);
+
         // Now do mutations with mutable access
         let vault = self.vaults.get_mut(&vault_id).unwrap();
 
@@ -197,6 +202,7 @@ impl Guard {
         };
 
         self.requests.insert(req_id, request);
+        self.enqueue_request(req_id);
 
         emit_event(Event::SignRequested {
             req_id: hex::encode(req_id),

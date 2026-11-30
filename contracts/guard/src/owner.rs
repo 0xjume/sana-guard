@@ -280,10 +280,6 @@ impl Guard {
                 vault_address,
                 policy,
             } => {
-                let vault_id = self.next_vault_id;
-                self.next_vault_id += 1;
-
-                let vault_address_bytes = base58_decode(&vault_address);
                 let owner_b58 = base58_encode(&owner);
                 Self::validate_policy(&policy);
 
@@ -291,7 +287,18 @@ impl Guard {
                     env::panic_str("owner field must match signature");
                 }
 
+                // Checked before any CreateVault write so a rejected call does
+                // not consume a vault id. Existing vaults stay valid when the
+                // owner is already at the cap.
                 let owner_index = self.owner_vault_count.get(&owner).copied().unwrap_or(0);
+                if owner_index >= crate::cap::max_vaults_per_owner() {
+                    env::panic_str("SG_E079_OWNER_VAULT_CAP");
+                }
+
+                let vault_id = self.next_vault_id;
+                self.next_vault_id += 1;
+
+                let vault_address_bytes = base58_decode(&vault_address);
                 self.owner_vault_count.insert(owner, owner_index + 1);
 
                 let path = format!("vault/{}/{}", owner_b58, owner_index);

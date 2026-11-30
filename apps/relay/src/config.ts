@@ -1,5 +1,26 @@
 import { z } from 'zod';
-import { parseNearToYocto, yoctoToNearString } from './constants.js';
+import {
+  MAX_AGENT_FUNDING,
+  MIN_AGENT_FUNDING,
+  parseNearToYocto,
+  yoctoToNearString,
+} from './constants.js';
+
+/**
+ * Strict decimal integer. Rejects `1e1`, `0x3`, leading zeros, signs, and
+ * fractions so `Number()` cannot coerce them into a real cap.
+ */
+export function parsePositiveInt(raw: string, name: string): number {
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new Error(`${name} must be a positive decimal integer`);
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${name} is out of range`);
+  }
+  return value;
+}
 
 const configSchema = z.object({
   relayAccountId: z.string().min(1),
@@ -49,6 +70,20 @@ export function defaultOwnerDailyBudgetYocto(globalNear: string): bigint {
   return (parseNearToYocto(globalNear, 'near') * 3n) / 10n;
 }
 
+function loadMaxAgentGasFundingYocto(): bigint {
+  const raw = process.env.MAX_AGENT_GAS_FUNDING_NEAR ?? '0.5';
+  let yocto: bigint;
+  try {
+    yocto = parseNearToYocto(raw, 'near');
+  } catch {
+    throw new Error(`MAX_AGENT_GAS_FUNDING_NEAR is not a NEAR amount: ${raw}`);
+  }
+  if (yocto < MIN_AGENT_FUNDING || yocto > MAX_AGENT_FUNDING) {
+    throw new Error(`MAX_AGENT_GAS_FUNDING_NEAR must be between 0.15 and 0.5 NEAR (got ${raw})`);
+  }
+  return yocto;
+}
+
 export function loadConfig(): Config {
   const globalDaily = process.env.GLOBAL_DAILY_BUDGET_NEAR ?? '1.0';
   const parsed = configSchema.parse({
@@ -58,8 +93,11 @@ export function loadConfig(): Config {
     nearRpcUrl: process.env.NEAR_RPC_URL ?? 'https://rpc.testnet.near.org',
     guardContractId: process.env.GUARD_CONTRACT_ID ?? 'guard.djume.testnet',
     databaseUrl: process.env.DATABASE_URL ?? 'sqlite:./relay.db',
-    ownerRateLimitPerHour: process.env.OWNER_RATE_LIMIT_PER_HOUR ?? '30',
-    port: process.env.PORT ?? '3000',
+    ownerRateLimitPerHour: parsePositiveInt(
+      process.env.OWNER_RATE_LIMIT_PER_HOUR ?? '30',
+      'OWNER_RATE_LIMIT_PER_HOUR'
+    ),
+    port: parsePositiveInt(process.env.PORT ?? '3000', 'PORT'),
     nodeEnv: process.env.NODE_ENV ?? 'development',
     logLevel: process.env.LOG_LEVEL ?? 'info',
     inviteToken: process.env.INVITE_TOKEN,
@@ -67,9 +105,12 @@ export function loadConfig(): Config {
     corsOrigins: process.env.CORS_ORIGINS,
     adminGateEnabled: process.env.ADMIN_GATE_ENABLED ?? 'true',
     trustProxy: process.env.TRUST_PROXY ?? 'false',
-    trustProxyHops: process.env.TRUST_PROXY_HOPS ?? '1',
+    trustProxyHops: parsePositiveInt(process.env.TRUST_PROXY_HOPS ?? '1', 'TRUST_PROXY_HOPS'),
     clientIpHeader: process.env.CLIENT_IP_HEADER,
-    rateLimitIpv6Prefix: process.env.RATE_LIMIT_IPV6_PREFIX ?? '64',
+    rateLimitIpv6Prefix: parsePositiveInt(
+      process.env.RATE_LIMIT_IPV6_PREFIX ?? '64',
+      'RATE_LIMIT_IPV6_PREFIX'
+    ),
   });
 
   const globalDailyBudgetYocto = parseNearToYocto(globalDaily, 'near');
@@ -78,23 +119,15 @@ export function loadConfig(): Config {
     yoctoToNearString(defaultOwnerDailyBudgetYocto(globalDaily));
 
   const maxVaultsRaw = process.env.MAX_VAULTS_PER_OWNER?.trim();
-  let maxVaultsPerOwner: number | undefined;
-  if (maxVaultsRaw) {
-    const value = Number(maxVaultsRaw);
-    if (!Number.isInteger(value) || value < 1) {
-      throw new Error('MAX_VAULTS_PER_OWNER must be a positive integer');
-    }
-    maxVaultsPerOwner = value;
-  }
+  const maxVaultsPerOwner = maxVaultsRaw
+    ? parsePositiveInt(maxVaultsRaw, 'MAX_VAULTS_PER_OWNER')
+    : undefined;
 
   return {
     ...parsed,
     maxVaultsPerOwner,
     relayBalanceFloorYocto: parseNearToYocto(process.env.RELAY_BALANCE_FLOOR_NEAR ?? '0.5', 'near'),
-    maxAgentGasFundingYocto: parseNearToYocto(
-      process.env.MAX_AGENT_GAS_FUNDING_NEAR ?? '0.5',
-      'near'
-    ),
+    maxAgentGasFundingYocto: loadMaxAgentGasFundingYocto(),
     globalDailyBudgetYocto,
     maxDepositPerCallYocto: parseNearToYocto(
       process.env.MAX_DEPOSIT_PER_CALL_NEAR ?? '2.0',

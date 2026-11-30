@@ -6,12 +6,13 @@ import bs58 from 'bs58';
 import { ownerActionHelpers } from '@/hooks/use-owner-actions';
 import { useOwnerSession } from '@/hooks/use-owner-session';
 import {
+  AGENT_LIMIT_UNAVAILABLE,
   DEFAULT_MAX_AGENT_GAS_FUNDING_NEAR,
   addAgentFundingHint,
   addAgentUiBlockedReason,
 } from '@/lib/add-agent-limits';
 import { publicConfig } from '@/lib/config';
-import { fetchOwnerActionLimits, VAULT_LIMIT_UNAVAILABLE } from '@/lib/create-vault-limits';
+import { fetchOwnerActionLimits } from '@/lib/create-vault-limits';
 import { nearToYocto } from '@/lib/format';
 import { ActionResult } from './action-result';
 import { AddressChip } from './address-chip';
@@ -75,9 +76,9 @@ export function AgentsPanel({
           setMaxFundingNear(limits.maxAgentGasFundingNear);
         }
       })
-      .catch((err) => {
+      .catch(() => {
         if (!cancelled) {
-          setError(asActionError(err, VAULT_LIMIT_UNAVAILABLE));
+          setError({ message: AGENT_LIMIT_UNAVAILABLE });
         }
       });
     return () => {
