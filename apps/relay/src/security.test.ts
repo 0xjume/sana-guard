@@ -349,6 +349,8 @@ describe('4. X-Forwarded-For only when TRUST_PROXY is set', () => {
     expect(rateLimitKey('::ffff:192.0.2.10', 64)).toBe('192.0.2.10');
     expect(rateLimitKey('::ffff:c000:20a', 64)).toBe('192.0.2.10');
     expect(rateLimitKey('192.0.2.10', 64)).toBe('192.0.2.10');
+    expect(rateLimitKey('192.0.2.11', 64)).toBe('192.0.2.11');
+    expect(rateLimitKey('192.0.2.10', 64)).not.toBe(rateLimitKey('192.0.2.11', 64));
   });
 
   it('shares the admin bucket for two IPv6 addresses in the same /64', async () => {
@@ -403,9 +405,18 @@ describe('loadConfig', () => {
       'CLIENT_IP_HEADER',
       'RATE_LIMIT_IPV6_PREFIX',
       'MAX_VAULTS_PER_OWNER',
+      'MAX_AGENT_GAS_FUNDING_NEAR',
+      'PORT',
+      'OWNER_RATE_LIMIT_PER_HOUR',
+      'TRUST_PROXY_HOPS',
     ];
     const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     try {
+      for (const key of keys) {
+        if (!(key in required) && !(key in extra)) {
+          delete process.env[key];
+        }
+      }
       for (const [k, v] of Object.entries({ ...required, ...extra })) {
         process.env[k] = v;
       }
@@ -433,6 +444,36 @@ describe('loadConfig', () => {
     });
     withEnv({ MAX_VAULTS_PER_OWNER: '0' }, () => {
       expect(() => loadConfig()).toThrow(/MAX_VAULTS_PER_OWNER/);
+    });
+    withEnv({ MAX_VAULTS_PER_OWNER: '1e1' }, () => {
+      expect(() => loadConfig()).toThrow(/positive decimal integer/);
+    });
+    withEnv({ MAX_VAULTS_PER_OWNER: '0x3' }, () => {
+      expect(() => loadConfig()).toThrow(/positive decimal integer/);
+    });
+  });
+
+  it('rejects scientific and hex integer env values', () => {
+    withEnv({ PORT: '1e1' }, () => {
+      expect(() => loadConfig()).toThrow(/PORT/);
+    });
+    withEnv({ RATE_LIMIT_IPV6_PREFIX: '0x40' }, () => {
+      expect(() => loadConfig()).toThrow(/RATE_LIMIT_IPV6_PREFIX/);
+    });
+  });
+
+  it('fails startup when MAX_AGENT_GAS_FUNDING_NEAR is outside 0.15–0.5', () => {
+    withEnv({ MAX_AGENT_GAS_FUNDING_NEAR: '0.6' }, () => {
+      expect(() => loadConfig()).toThrow(/MAX_AGENT_GAS_FUNDING_NEAR/);
+    });
+    withEnv({ MAX_AGENT_GAS_FUNDING_NEAR: '0.1' }, () => {
+      expect(() => loadConfig()).toThrow(/0\.15 and 0\.5/);
+    });
+    withEnv({ MAX_AGENT_GAS_FUNDING_NEAR: '1e-1' }, () => {
+      expect(() => loadConfig()).toThrow(/MAX_AGENT_GAS_FUNDING_NEAR/);
+    });
+    withEnv({}, () => {
+      expect(loadConfig().maxAgentGasFundingYocto).toBe(parseNearToYocto('0.5', 'near'));
     });
   });
 });

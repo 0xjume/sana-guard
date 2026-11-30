@@ -6,6 +6,7 @@ Cargo.lock
 
 # NEAR
 *.wasm
+!contracts/guard/tests/fixtures/guard-main.wasm
 res/
 
 # Node

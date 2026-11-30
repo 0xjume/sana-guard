@@ -78,4 +78,19 @@ describe('pending reservation recovery', () => {
     expect(db.getRequest(OWNER, 1)?.status).toBe('unknown');
     expect(db.getOutstandingReservedYocto()).toBe(SPENT);
   });
+
+  it('treats a fresh AddAgent reservation as in-flight and ignores a stale one', () => {
+    db.reserveBudget(OWNER, 3, 'AddAgent', SPENT, now, {
+      expiresAtMs: now + 10 * 60 * 1000,
+    });
+    expect(db.hasAddAgentInFlight(OWNER, now)).toBe(true);
+    expect(db.hasCreateVaultInFlight(OWNER, now)).toBe(false);
+
+    const expired = now - PENDING_STALE_GRACE_MS - 1;
+    db.reserveBudget('other-owner', 4, 'AddAgent', SPENT, expired, {
+      expiresAtMs: expired,
+    });
+    expect(db.hasAddAgentInFlight('other-owner', now)).toBe(false);
+    expect(db.hasAddAgentInFlight(OWNER, now)).toBe(true);
+  });
 });

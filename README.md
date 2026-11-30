@@ -84,7 +84,7 @@ The contract logs `EVENT_JSON` with standard `sana_guard` and version `1.0.0` (`
 
 ## Policy engine
 
-Every spend rejection panics with a stable `SG_E###` code **before** the contract calls MPC. The order below is `process_sign_request` and `check_instruction_policy` in [`contracts/guard/src/policy.rs`](./contracts/guard/src/policy.rs), then the parser and spend math in [`contracts/guard/src/parser.rs`](./contracts/guard/src/parser.rs). The SDK maps the same codes in [`packages/sdk/src/errors.ts`](./packages/sdk/src/errors.ts) (`SG_E001`–`SG_E078`).
+Every spend rejection panics with a stable `SG_E###` code **before** the contract calls MPC. The order below is `process_sign_request` and `check_instruction_policy` in [`contracts/guard/src/policy.rs`](./contracts/guard/src/policy.rs), then the parser and spend math in [`contracts/guard/src/parser.rs`](./contracts/guard/src/parser.rs). The SDK maps the same codes in [`packages/sdk/src/errors.ts`](./packages/sdk/src/errors.ts) (`SG_E001`–`SG_E079`).
 
 Messages must be legacy or v0 (`0x80`). Any other version byte, including tx-format v1 (`0x81`), is `SG_E002_UNSUPPORTED_VERSION`. Address lookup tables are `SG_E016_ALT_NOT_ALLOWED`.
 
@@ -145,6 +145,7 @@ Owner actions are the JSON `action:` line of a `SANA-GUARD-ADMIN-v1` message. Va
 | Recipients | `AddRecipient` and `RemoveRecipient` apply immediately. They do not go through `loosen_delay_ns`. Adding a recipient is a spend expansion that does not wait |
 | Agents | At most 8 agents per vault (`too many agents`). `gas_funding` must be between 0.15 and 0.5 NEAR. The new account is `<name>.<guard>` with one function-call key: receiver = this contract, method = `request_sign`, allowance = 0.25 NEAR. A name that is already registered is `SG_E077_AGENT_EXISTS`. `RemoveAgent` drops the binding so later `request_sign` hits `SG_E052`. It does not delete the subaccount |
 | Deposits | CreateVault requires `VAULT_STORAGE_COST` (0.5 NEAR). AddAgent requires `gas_funding` plus `AGENT_STORAGE_OVERHEAD` (0.05 NEAR). Excess attached deposit is refunded |
+| Vault cap | CreateVault panics `SG_E079_OWNER_VAULT_CAP` when `owner_vault_count` is already at `get_max_vaults_per_owner`. The default is 3 until the admin calls `admin_set_max_vaults_per_owner` (1 yoctoNEAR, same predecessor check as `admin_pause_all`, range 1–64). The value is a separate storage key, not a field of the contract struct, so a code-only upgrade of `guard.djume.testnet` still deserializes current state. Vault 0 and any other existing vault stay. Lowering the cap does not delete them. `owner_vault_count` counts CreateVault attempts, including ones whose MPC check later fails |
 | Release | The owner can release a `Pending` request only after 120 seconds, which returns its reserved spend. `Signed` requests cannot be released. `Failed` requests are already released in `on_signed` |
 | Global pause | `admin_pause_all` requires the predecessor to be the stored `admin` and exactly 1 yoctoNEAR attached. It stops every `request_sign`. It is not an owner action |
 
@@ -182,7 +183,7 @@ Full checklist and open findings: [`docs/PLAN.md`](./docs/PLAN.md) §7 and [`doc
 
 The key can call `request_sign` and nothing else on the guard. Each call still runs the table above. The agent can move funds up to the per-tx and 24h caps, to allowlisted recipients, via allowlisted programs, until expiry, pause, or `RemoveAgent`. It cannot change policy, add a recipient, pause the vault, or sign a message the parser does not understand. It cannot read the MPC private key.
 
-Accepted requests are stored on the guard and are not pruned (`bucket_hashes`, `bucket_spend`, `requests`). A compromised agent can grow that state until its 0.25 NEAR allowance runs out. That is open finding O1 in `docs/audit.md`. It does not skip the spend caps.
+Accepted requests and hourly spend buckets are pruned. `request_sign` drops at most 24 hour-buckets older than the rolling 24h hash window and at most 8 request records that are both 7 days old and outside that window. Anyone can call `cleanup(req_ids)` (at most 24 ids) and `prune_buckets(vault_id)` for the same bounds. Records still inside either window stay, so a replay in that window still hits `SG_E059` or `SG_E060`. Pending records are released before deletion only after the 7-day TTL. Storage for those maps is staked by the contract; deleting the keys unlocks it. There is no separate user refund, because `request_sign` attaches no deposit.
 
 The MCP server adds its own ceilings when `SANA_GUARD_MAX_LAMPORTS_PER_CALL` or `SANA_GUARD_MAX_TOKEN_AMOUNT_PER_CALL` is set (`SANA_GUARD_MAX_PER_CALL`). Those are off-chain. The contract remains the enforcement boundary.
 
@@ -214,7 +215,7 @@ The hosted dashboard's `GET /api/owner-action` on **4 Nov 2026** returned:
 | `maxAgentsPerVault` | 3 | Dashboard only, from `MAX_AGENTS_PER_VAULT` (code default 3). The contract hard max is 8 |
 | `maxAgentGasFundingNear` | 0.25 | Dashboard, from `MAX_AGENT_GAS_FUNDING_NEAR` (code default 0.25). Must sit in the contract range 0.15–0.5. The relay's own default ceiling is 0.5 |
 
-The health endpoint does not report the relay's `MAX_VAULTS_PER_OWNER` or funding cap, so those production relay env values are not claimed here. The contract itself has no per-owner vault cap (audit O2). CreateVault still costs the 0.5 NEAR storage deposit.
+The health endpoint does not report the relay's `MAX_VAULTS_PER_OWNER` or funding cap, so those production relay env values are not claimed here. The contract cap defaults to 3 (`SG_E079_OWNER_VAULT_CAP`) and is not deployed until a code-only upgrade. CreateVault still costs the 0.5 NEAR storage deposit. The relay also refuses a second AddAgent for an owner who already has one pending or unknown, with 409 `ADD_AGENT_IN_FLIGHT`, so two overlapping submits cannot both pass the agent cap before `on_agent_created` runs.
 
 ### Malicious or stolen owner request
 

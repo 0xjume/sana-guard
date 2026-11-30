@@ -133,6 +133,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   SG_E077_AGENT_EXISTS: 'Agent account name is already registered',
   SG_E078_PRIORITY_FEE_TOTAL_TOO_HIGH:
     'Total priority fee exceeds policy max_total_priority_fee_lamports',
+  SG_E079_OWNER_VAULT_CAP: 'Owner has reached the maximum number of vaults',
 };
 
 /**

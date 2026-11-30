@@ -179,15 +179,28 @@ export class RelayDatabase {
   }
 
   hasCreateVaultInFlight(owner: string, nowMs: number = Date.now()): boolean {
+    return this.hasActionInFlight(owner, 'CreateVault', nowMs);
+  }
+
+  /**
+   * Pending or unknown AddAgent for this owner. One in-flight add is enough:
+   * the contract only appends the agent in `on_agent_created`, so two
+   * overlapping submits can both observe the old agent list and pass the cap.
+   */
+  hasAddAgentInFlight(owner: string, nowMs: number = Date.now()): boolean {
+    return this.hasActionInFlight(owner, 'AddAgent', nowMs);
+  }
+
+  private hasActionInFlight(owner: string, actionType: string, nowMs: number): boolean {
     this.promoteStalePendingToUnknown(nowMs);
     const row = this.db
       .prepare(
         `SELECT COUNT(*) as count FROM owner_requests
-         WHERE owner = ? AND action_type = 'CreateVault'
+         WHERE owner = ? AND action_type = ?
            AND status IN ('pending', 'unknown')
            AND COALESCE(expires_at_ms, timestamp) + ? >= ?`
       )
-      .get(owner, PENDING_STALE_GRACE_MS, nowMs) as { count: number } | undefined;
+      .get(owner, actionType, PENDING_STALE_GRACE_MS, nowMs) as { count: number } | undefined;
 
     return (row?.count ?? 0) > 0;
   }

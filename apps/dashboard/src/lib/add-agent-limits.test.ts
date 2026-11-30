@@ -71,30 +71,29 @@ describe('loadAddAgentLimits', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back when funding is below the contract min or above the relay 0.5 cap', () => {
-    expect(
-      loadAddAgentLimits({
-        MAX_AGENT_GAS_FUNDING_NEAR: '0.10',
-      }).maxAgentGasFundingNear
-    ).toBe('0.25');
-    expect(
-      loadAddAgentLimits({
-        MAX_AGENT_GAS_FUNDING_NEAR: '0.6',
-      }).maxAgentGasFundingNear
-    ).toBe('0.25');
+  it('keeps the agent-count fallback when MAX_AGENTS_PER_VAULT is not a decimal integer', () => {
     expect(
       loadAddAgentLimits({
         MAX_AGENTS_PER_VAULT: '0',
       }).maxAgentsPerVault
     ).toBe(3);
+    expect(
+      loadAddAgentLimits({
+        MAX_AGENTS_PER_VAULT: '1e1',
+      }).maxAgentsPerVault
+    ).toBe(3);
   });
 
-  it('warns when MAX_AGENT_GAS_FUNDING_NEAR is out of [0.15, 0.5] and falls back', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(loadAddAgentLimits({ MAX_AGENT_GAS_FUNDING_NEAR: '0.6' }).maxAgentGasFundingNear).toBe(
-      '0.25'
+  it('logs and refuses an out-of-range MAX_AGENT_GAS_FUNDING_NEAR instead of falling back', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => loadAddAgentLimits({ MAX_AGENT_GAS_FUNDING_NEAR: '0.6' })).toThrow(
+      /outside \[0\.15, 0\.5\]/
     );
-    expect(warn).toHaveBeenCalledWith(
+    expect(() => loadAddAgentLimits({ MAX_AGENT_GAS_FUNDING_NEAR: '0.10' })).toThrow(
+      /outside \[0\.15, 0\.5\]/
+    );
+    expect(() => loadAddAgentLimits({ MAX_AGENT_GAS_FUNDING_NEAR: '1e-1' })).toThrow(/invalid/);
+    expect(error).toHaveBeenCalledWith(
       expect.stringMatching(/MAX_AGENT_GAS_FUNDING_NEAR/),
       expect.anything()
     );

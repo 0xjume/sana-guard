@@ -108,8 +108,8 @@ See `.env.example` for all configuration. Required variables:
 Security settings:
 
 - `RELAY_BALANCE_FLOOR_NEAR` — refuse requests below this balance (default: 0.5)
-- `MAX_AGENT_GAS_FUNDING_NEAR` — cap for AddAgent gas_funding (default: 0.5)
-- `MAX_VAULTS_PER_OWNER` — optional. When set, CreateVault rechecks `owner_vault_count` and returns 403 `VAULT_LIMIT` if the owner is already at this cap. A pending or unknown CreateVault reservation for the same owner is always refused with 409 `CREATE_VAULT_IN_FLIGHT`
+- `MAX_AGENT_GAS_FUNDING_NEAR` — AddAgent `gas_funding` ceiling (default 0.5). Values outside 0.15–0.5 NEAR abort startup instead of being clamped
+- `MAX_VAULTS_PER_OWNER` — optional strict decimal integer (`1e1` and `0x3` are rejected at startup). When set, CreateVault rechecks `owner_vault_count` and returns 403 `VAULT_LIMIT` if the owner is already at this cap. A pending or unknown CreateVault reservation for the same owner is always refused with 409 `CREATE_VAULT_IN_FLIGHT`. A pending or unknown AddAgent is refused with 409 `ADD_AGENT_IN_FLIGHT`. `NaN` or any other non-integer `owner_vault_count` fails closed with 503 `VAULT_COUNT_CHECK_FAILED`
 - `GLOBAL_DAILY_BUDGET_NEAR` — total NEAR spending limit per day (default: **1.0**)
 - `MAX_DEPOSIT_PER_CALL_NEAR` — hard cap on any single deposit (default: 2.0)
 - `OWNER_RATE_LIMIT_PER_HOUR` — max requests per owner per hour (default: 30)

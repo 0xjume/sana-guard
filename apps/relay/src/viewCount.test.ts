@@ -13,5 +13,7 @@ describe('parseOwnerVaultCount', () => {
     expect(() => parseOwnerVaultCount(1.5)).toThrow(/owner_vault_count/);
     expect(() => parseOwnerVaultCount('1.5')).toThrow(/owner_vault_count/);
     expect(() => parseOwnerVaultCount(null)).toThrow(/owner_vault_count/);
+    expect(() => parseOwnerVaultCount(Number.NaN)).toThrow(/owner_vault_count/);
+    expect(() => parseOwnerVaultCount('NaN')).toThrow(/owner_vault_count/);
   });
 });
